@@ -1,0 +1,141 @@
+#!/bin/zsh
+
+# git-start - A Git repository dashboard
+# Place in PATH to use as: git start or git-start
+
+# Colors
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[0;33m'
+BLUE='\033[0;34m'
+MAGENTA='\033[0;35m'
+CYAN='\033[0;36m'
+BOLD='\033[1m'
+DIM='\033[2m'
+RESET='\033[0m'
+
+# Profile definitions (same as ghp)
+PROFILES=(
+    "personal:github-personal:youaintmine:~/.ssh/youaintmine_tech"
+    "work:github-work:baarish-verona:~/.ssh/id_ed25519"
+)
+
+# Detect which ghp profile the repo uses
+detect_profile() {
+    local remote_url=$(git remote get-url origin 2>/dev/null)
+    if [[ -z "$remote_url" ]]; then
+        echo ""
+        return
+    fi
+
+    for p in "${PROFILES[@]}"; do
+        local name=$(echo "$p" | cut -d: -f1)
+        local host=$(echo "$p" | cut -d: -f2)
+        if [[ "$remote_url" == *"$host"* ]]; then
+            echo "$name"
+            return
+        fi
+    done
+    echo ""
+}
+
+# Check if we're in a git repository
+if ! git rev-parse --is-inside-work-tree &>/dev/null; then
+    echo "${RED}Error: Not a git repository${RESET}"
+    exit 1
+fi
+
+# Get repository info
+REPO_ROOT=$(git rev-parse --show-toplevel)
+REPO_NAME=$(basename "$REPO_ROOT")
+CURRENT_BRANCH=$(git branch --show-current 2>/dev/null || echo "detached")
+DEFAULT_BRANCH=$(git symbolic-ref refs/remotes/origin/HEAD 2>/dev/null | sed 's@^refs/remotes/origin/@@' || echo "main")
+
+# Header
+echo ""
+echo "${BOLD}${CYAN}╭──────────────────────────────────────────────────────────────╮${RESET}"
+echo "${BOLD}${CYAN}│${RESET}  ${BOLD}📁 ${REPO_NAME}${RESET}"
+echo "${BOLD}${CYAN}╰──────────────────────────────────────────────────────────────╯${RESET}"
+echo ""
+
+# ghp Profile detection
+PROFILE=$(detect_profile)
+if [[ -n "$PROFILE" ]]; then
+    echo "${BOLD}${BLUE}Profile${RESET}"
+    echo "  ${MAGENTA}⚙${RESET}  ${BOLD}${PROFILE}${RESET} ${DIM}(ghp)${RESET}"
+    echo ""
+fi
+
+# Current branch
+echo "${BOLD}${BLUE}Branch${RESET}"
+echo "  ${GREEN}⎇${RESET}  ${BOLD}${CURRENT_BRANCH}${RESET}"
+
+# Upstream info
+UPSTREAM=$(git rev-parse --abbrev-ref --symbolic-full-name @{u} 2>/dev/null)
+if [[ -n "$UPSTREAM" ]]; then
+    AHEAD=$(git rev-list --count @{u}..HEAD 2>/dev/null || echo "0")
+    BEHIND=$(git rev-list --count HEAD..@{u} 2>/dev/null || echo "0")
+
+    if [[ "$AHEAD" -gt 0 ]] && [[ "$BEHIND" -gt 0 ]]; then
+        echo "  ${DIM}↑${AHEAD} ↓${BEHIND} vs ${UPSTREAM}${RESET}"
+    elif [[ "$AHEAD" -gt 0 ]]; then
+        echo "  ${GREEN}↑${AHEAD}${RESET} ${DIM}ahead of ${UPSTREAM}${RESET}"
+    elif [[ "$BEHIND" -gt 0 ]]; then
+        echo "  ${YELLOW}↓${BEHIND}${RESET} ${DIM}behind ${UPSTREAM}${RESET}"
+    else
+        echo "  ${DIM}✓ up to date with ${UPSTREAM}${RESET}"
+    fi
+fi
+echo ""
+
+# Working directory status
+echo "${BOLD}${BLUE}Status${RESET}"
+STAGED=$(git diff --cached --numstat 2>/dev/null | wc -l | tr -d ' ')
+MODIFIED=$(git diff --numstat 2>/dev/null | wc -l | tr -d ' ')
+UNTRACKED=$(git ls-files --others --exclude-standard 2>/dev/null | wc -l | tr -d ' ')
+
+if [[ "$STAGED" -eq 0 ]] && [[ "$MODIFIED" -eq 0 ]] && [[ "$UNTRACKED" -eq 0 ]]; then
+    echo "  ${GREEN}✓${RESET}  Working tree clean"
+else
+    [[ "$STAGED" -gt 0 ]] && echo "  ${GREEN}●${RESET}  ${STAGED} staged"
+    [[ "$MODIFIED" -gt 0 ]] && echo "  ${YELLOW}●${RESET}  ${MODIFIED} modified"
+    [[ "$UNTRACKED" -gt 0 ]] && echo "  ${RED}●${RESET}  ${UNTRACKED} untracked"
+fi
+echo ""
+
+# Stash
+STASH_COUNT=$(git stash list 2>/dev/null | wc -l | tr -d ' ')
+if [[ "$STASH_COUNT" -gt 0 ]]; then
+    echo "${BOLD}${BLUE}Stash${RESET}"
+    echo "  ${MAGENTA}◊${RESET}  ${STASH_COUNT} stashed changes"
+    echo ""
+fi
+
+# Recent commits
+echo "${BOLD}${BLUE}Recent Commits${RESET}"
+git log --oneline -5 --format="  %C(dim)%h%C(reset)  %s %C(dim)(%cr)%C(reset)" --color=always 2>/dev/null
+echo ""
+echo ""
+
+# Remotes
+REMOTES=$(git remote 2>/dev/null)
+if [[ -n "$REMOTES" ]]; then
+    echo "${BOLD}${BLUE}Remotes${RESET}"
+    echo "$REMOTES" | while IFS= read -r remote; do
+        URL=$(git remote get-url "$remote" 2>/dev/null)
+        echo "  ${CYAN}${remote}${RESET}  ${DIM}${URL}${RESET}"
+    done
+    echo ""
+fi
+
+# Branches summary
+LOCAL_BRANCHES=$(git branch | wc -l | tr -d ' ')
+REMOTE_BRANCHES=$(git branch -r 2>/dev/null | grep -v HEAD | wc -l | tr -d ' ')
+echo "${BOLD}${BLUE}Branches${RESET}"
+echo "  ${LOCAL_BRANCHES} local, ${REMOTE_BRANCHES} remote"
+echo ""
+
+# Quick actions hint
+echo "${DIM}─────────────────────────────────────────────────────────────────${RESET}"
+echo "${DIM}Quick: ${RESET}git status${DIM} │ ${RESET}git log${DIM} │ ${RESET}git diff${DIM} │ ${RESET}git fetch${RESET}"
+echo ""
